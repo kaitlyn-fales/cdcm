@@ -104,3 +104,36 @@ test_that("get_stan_dat passes the ar1 flag and sigma_rho", {
   expect_error(get_stan_dat(toy_dat, toy_idxs, ar1 = 1), "`ar1` must be TRUE or FALSE.")
   expect_error(get_stan_dat(toy_dat, toy_idxs, sigma_rho = 0), "`sigma_rho` must be")
 })
+
+test_that("get_stan_dat defaults to the TR-grid convolution", {
+  stan_dat <- suppressWarnings(get_stan_dat(toy_dat, toy_idxs))
+  expect_equal(stan_dat$micro, 0L)
+  expect_equal(stan_dat$M, 1L)
+  expect_equal(stan_dat$micro_index, 0L)
+  expect_equal(stan_dat$hrf_length, 32)
+})
+
+test_that("get_stan_dat passes micro-time settings", {
+  stan_dat <- suppressWarnings(
+    get_stan_dat(toy_dat, toy_idxs, micro = TRUE, M = 4, micro_index = 1)
+  )
+  expect_equal(stan_dat$micro, 1L)
+  expect_equal(stan_dat$M, 4L)
+  expect_equal(stan_dat$micro_index, 1L)
+})
+
+test_that("get_stan_dat validates micro-time settings", {
+  expect_error(
+    suppressWarnings(get_stan_dat(toy_dat, toy_idxs, micro = TRUE, ode_solver_type = 0)),
+    "requires the piecewise analytic solver"
+  )
+  expect_error(get_stan_dat(toy_dat, toy_idxs, M = 0), "`M` must be a single positive integer.")
+  expect_error(get_stan_dat(toy_dat, toy_idxs, micro_index = 2), "`micro_index` must be 0 or 1.")
+
+  shifted <- toy_dat
+  shifted$times <- toy_dat$times + 1
+  expect_error(
+    suppressWarnings(get_stan_dat(shifted, toy_idxs, micro = TRUE, M = 2)),
+    "requires `data\\$times\\[1\\]` to equal the TR"
+  )
+})

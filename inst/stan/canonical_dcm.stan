@@ -243,6 +243,59 @@ functions {
     return ans;
   }
 
+  // Micro-time solution: piecewise analytic solution on a fine grid with
+  // step dt = TR / M, starting from z(0) = 0. Row i of the returned matrix is
+  // z((i - 1) * dt), so row 1 is z(0) and row j * M + 1 is z(t_j).
+  // Fine step i covers ((i - 1) dt, i dt]; u_row[i] gives the row of u that
+  // holds there (same convention as analytic_sol), and u_new[i] = 1 marks a
+  // change of input, where the block matrix exponential is recomputed.
+  matrix analytic_sol_fine(matrix A, array[] matrix B, matrix C, matrix u,
+                           int m, int n_u, int N, real dt,
+                           array[] int u_row, array[] int u_new){
+    matrix[N + 1, m] Zf;
+    matrix[m, m] E = rep_matrix(0, m, m);
+    vector[m] zstar = rep_vector(0, m);
+    Zf[1] = rep_row_vector(0, m);
+
+    for (i in 1:N) {
+      if (u_new[i] == 1) {
+        matrix[m, m] A0 = A;
+        vector[n_u] u_i = (u[u_row[i]])';
+        for (k in 1:n_u) {
+          A0 += u_i[k] * B[k];
+        }
+        E = matrix_exp(A0 * dt);
+        if (sum(u_i) == 0) {
+          zstar = rep_vector(0, m);
+        } else {
+          zstar = -mdivide_left(A0, C * u_i);
+        }
+      }
+      Zf[i + 1] = (zstar + E * (Zf[i]' - zstar))';
+    }
+    return Zf;
+  }
+
+  // Micro-time convolution, evaluated at the scan times only.
+  // micro_index = 0: h(k dt) is paired with z(t_j - k dt) (Eq. 3 pairing);
+  // micro_index = 1: h(k dt) is paired with z(t_j - (k - 1) dt) (matched pairing).
+  // h_rev = (h(K dt), ..., h(dt)). The 1/M factor keeps the current scale,
+  // mu ~ (1/TR) * integral of h(s) z(t - s) ds, so M = 1 with micro_index = 0
+  // reproduces HRF_mu (Eq. 3) up to the HRF truncation at K lags.
+  array[] vector HRF_mu_fine(matrix Zf, row_vector h_rev, int T, int M,
+                             int m, int micro_index){
+    array[T] vector[m] out;
+    int K = num_elements(h_rev);
+    for (j in 1:T) {
+      int J = j * M;                 // fine index of scan j (row J + 1 of Zf)
+      int kmax = min(K, J);
+      int lo = J - kmax + 1 + micro_index;
+      int hi = J + micro_index;
+      out[j] = ((tail(h_rev, kmax) * Zf[lo:hi]) / M)';
+    }
+    return out;
+  }
+
 }
 
 
@@ -272,11 +325,44 @@ data {
   int<lower =0, upper =1> ode_solver_type;
   int<lower = 0, upper = 1> ar1; // 1 = AR(1) errors within each region, 0 = independent errors
   real<lower = 1e-3> sigma_rho; // prior scale for the AR(1) coefficients (used only if ar1 == 1)
+  int<lower = 0, upper = 1> micro; // 1 = solve and convolve on a micro-time grid, 0 = TR grid (Eq. 3)
+  int<lower = 1> M; // micro-time steps per TR (used only if micro == 1)
+  int<lower = 0, upper = 1> micro_index; // 0 = Eq. 3 pairing, 1 = matched pairing (used only if micro == 1)
+  real<lower = 0> hrf_length; // HRF support in seconds for the micro-time convolution (used only if micro == 1)
 }
 
 transformed data {
   vector[T] tp_vec = to_vector(tp);
   vector[m] z0 = rep_vector(0, m); // initial state fixed at rest, z(0) = 0
+
+  // Micro-time grid (only used if micro == 1)
+  int N = micro == 1 ? T * M : 0;
+  real dt = micro == 1 ? tp[1] / M : 1;
+  int K = micro == 1 ? min(N, to_int(ceil(hrf_length / dt))) : 0;
+  row_vector[K] h_rev;
+  array[N] int u_row;
+  array[N] int u_new;
+  if (micro == 1) {
+    if (ode_solver_type != 1) {
+      reject("micro-time (micro = 1) requires the piecewise analytic solver (ode_solver_type = 1).");
+    }
+    // HRF at lags K dt, ..., dt (reversed so that it multiplies rows of Zf in time order)
+    for (k in 1:K) {
+      real s = k * dt;
+      h_rev[K - k + 1] = exp(gamma_lpdf(s | 6, 1)) - 0.166667 * exp(gamma_lpdf(s | 16, 1));
+    }
+    // Fine step i lies in TR interval j = ceil(i / M); u[1] holds on (0, t_1]
+    // and u[j - 1] on (t_{j-1}, t_j] for j >= 2, as in analytic_sol.
+    for (i in 1:N) {
+      int j = (i - 1) %/% M + 1;
+      u_row[i] = j == 1 ? 1 : j - 1;
+      if (i == 1) {
+        u_new[i] = 1;
+      } else {
+        u_new[i] = max(abs(u[u_row[i]] - u[u_row[i - 1]])) > 0 ? 1 : 0;
+      }
+    }
+  }
 }
 
 parameters {
@@ -327,6 +413,9 @@ model {
 
 
   array[T] vector[m] mu;
+  array[T] vector[m] HRF_mu_v;
+
+  if (micro == 0) {
   profile("ode"){
     //function linear
     //vector initial state z0
@@ -341,7 +430,6 @@ model {
     }
 
   }
-  array[T] vector[m] HRF_mu_v;
 
   //print("mu_1:", mu[,1]);
   //print("HRF_mu_1", HRF_mu_v[,1]);
@@ -352,6 +440,20 @@ model {
       HRF_mu_v = HRF_mu(mu, tp_vec);
     }
 
+  }
+  } else {
+    // Micro-time: solve on the fine grid, convolve, keep the scan times
+    matrix[N + 1, m] Zf;
+    profile("ode"){
+      Zf = analytic_sol_fine(A, B, C, u, m, n_u, N, dt, u_row, u_new);
+    }
+    if (conv == 0) {
+      for (j in 1:T) HRF_mu_v[j] = Zf[j * M + 1]';
+    } else {
+      profile("HRV_conv"){
+        HRF_mu_v = HRF_mu_fine(Zf, h_rev, T, M, m, micro_index);
+      }
+    }
   }
 
 

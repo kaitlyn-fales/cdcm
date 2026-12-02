@@ -351,6 +351,20 @@ get_last_draws_for_init <- function(draws) {
 #' @param sigma_rho Prior scale for the AR(1) coefficients,
 #'   \code{rho ~ normal(0, sigma_rho)} truncated to (-1, 1) (default = 0.5).
 #'   Used only when \code{ar1 = TRUE}.
+#' @param micro Logical; if \code{TRUE}, the neural ODE is solved and convolved
+#'   with the HRF on a micro-time grid with step \code{TR / M}, and the mean is
+#'   kept at the scan times. If \code{FALSE} (default), the TR-grid convolution
+#'   of Eq. 3 is used. Requires \code{ode_solver_type = 1} and
+#'   \code{data$times[1]} equal to the TR.
+#' @param M Integer number of micro-time steps per TR (default = 1). Used only
+#'   when \code{micro = TRUE}. \code{M = ceiling(TR / 0.5)} gives a step of at
+#'   most 0.5 s.
+#' @param micro_index Integer pairing of HRF lags and latent states on the
+#'   micro-time grid: \code{0} (default) pairs \eqn{h(k\,dt)} with
+#'   \eqn{z(t_j - k\,dt)}, the pairing of Eq. 3; \code{1} pairs \eqn{h(k\,dt)}
+#'   with \eqn{z(t_j - (k-1)\,dt)}. Used only when \code{micro = TRUE}.
+#' @param hrf_length HRF support in seconds for the micro-time convolution
+#'   (default = 32). Used only when \code{micro = TRUE}.
 #'
 #' @details
 #' This function validates the structure of the supplied data and hypothesis
@@ -381,7 +395,8 @@ get_last_draws_for_init <- function(draws) {
 get_stan_dat <- function(data, hypothesis_idxs, ode_solver_type = 1, tol = 1e-5,
                          sigma_nu = 0.5, sigma_nu_self = 0.125, rate_sigma = 0.5,
                          conv = 1, max_num_steps = 10^6,
-                         ar1 = FALSE, sigma_rho = 0.5){
+                         ar1 = FALSE, sigma_rho = 0.5,
+                         micro = FALSE, M = 1, micro_index = 0, hrf_length = 32){
   # Assumes input data object is list with following structure:
   #   times: T x 1 vector with the time index, separated by TR (seconds)
   #   u: T x n_u matrix encoding the timing of experimental stimuli
@@ -414,6 +429,26 @@ get_stan_dat <- function(data, hypothesis_idxs, ode_solver_type = 1, tol = 1e-5,
 
   if (!is.numeric(sigma_rho) || length(sigma_rho) != 1 || is.na(sigma_rho) || sigma_rho <= 0) {
     stop("`sigma_rho` must be a single positive number.", call. = FALSE)
+  }
+
+  if (!is.logical(micro) || length(micro) != 1 || is.na(micro)) {
+    stop("`micro` must be TRUE or FALSE.", call. = FALSE)
+  }
+
+  if (!is.numeric(M) || length(M) != 1 || is.na(M) || M < 1 || M %% 1 != 0) {
+    stop("`M` must be a single positive integer.", call. = FALSE)
+  }
+
+  if (!(length(micro_index) == 1 && micro_index %in% c(0, 1))) {
+    stop("`micro_index` must be 0 or 1.", call. = FALSE)
+  }
+
+  if (!is.numeric(hrf_length) || length(hrf_length) != 1 || is.na(hrf_length) || hrf_length <= 0) {
+    stop("`hrf_length` must be a single positive number.", call. = FALSE)
+  }
+
+  if (micro && ode_solver_type != 1) {
+    stop("`micro = TRUE` requires the piecewise analytic solver (`ode_solver_type = 1`).", call. = FALSE)
   }
 
   # Check that u are all binary
@@ -466,6 +501,11 @@ get_stan_dat <- function(data, hypothesis_idxs, ode_solver_type = 1, tol = 1e-5,
     if (any(abs(diffs - diffs[1]) > 1e-8)) {
       stop("`data$times` must be equally spaced.", call. = FALSE)
     }
+  }
+
+  # Micro-time grid starts at 0 with step times[1] / M, so times[1] must be the TR
+  if (micro && length(times) > 1 && abs(times[1] - diff(times)[1]) > 1e-8) {
+    stop("`micro = TRUE` requires `data$times[1]` to equal the TR (first scan at t = TR).", call. = FALSE)
   }
 
   # Format checks for hypothesis_idxs
@@ -571,7 +611,11 @@ get_stan_dat <- function(data, hypothesis_idxs, ode_solver_type = 1, tol = 1e-5,
                        max_num_steps = max_num_steps,
                        ode_solver_type = ode_solver_type,
                        ar1 = as.integer(ar1),
-                       sigma_rho = sigma_rho))
+                       sigma_rho = sigma_rho,
+                       micro = as.integer(micro),
+                       M = as.integer(M),
+                       micro_index = as.integer(micro_index),
+                       hrf_length = hrf_length))
 
   return(stan_dat)
 }

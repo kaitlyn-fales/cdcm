@@ -15,7 +15,11 @@ get_stan_dat(
   conv = 1,
   max_num_steps = 10^6,
   ar1 = FALSE,
-  sigma_rho = 0.5
+  sigma_rho = 0.5,
+  micro = FALSE,
+  M = 1,
+  micro_index = 0,
+  hrf_length = 32
 )
 }
 \arguments{
@@ -66,6 +70,24 @@ stationary AR(1) process with region-specific coefficient \code{rho}, and
 \item{sigma_rho}{Prior scale for the AR(1) coefficients,
 \code{rho ~ normal(0, sigma_rho)} truncated to (-1, 1) (default = 0.5).
 Used only when \code{ar1 = TRUE}.}
+
+\item{micro}{Logical; if \code{TRUE}, the neural ODE is solved and convolved
+with the HRF on a micro-time grid with step \code{TR / M}, and the mean is
+kept at the scan times. If \code{FALSE} (default), the TR-grid convolution
+of Eq. 3 is used. Requires \code{ode_solver_type = 1} and
+\code{data$times[1]} equal to the TR.}
+
+\item{M}{Integer number of micro-time steps per TR (default = 1). Used only
+when \code{micro = TRUE}. \code{M = ceiling(TR / 0.5)} gives a step of at
+most 0.5 s.}
+
+\item{micro_index}{Integer pairing of HRF lags and latent states on the
+micro-time grid: \code{0} (default) pairs \eqn{h(k\,dt)} with
+\eqn{z(t_j - k\,dt)}, the pairing of Eq. 3; \code{1} pairs \eqn{h(k\,dt)}
+with \eqn{z(t_j - (k-1)\,dt)}. Used only when \code{micro = TRUE}.}
+
+\item{hrf_length}{HRF support in seconds for the micro-time convolution
+(default = 32). Used only when \code{micro = TRUE}.}
 }
 \value{
 A named list containing the data, dimensions, changepoint structure,
