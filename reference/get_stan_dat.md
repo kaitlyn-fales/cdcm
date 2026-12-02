@@ -17,7 +17,11 @@ get_stan_dat(
   conv = 1,
   max_num_steps = 10^6,
   ar1 = FALSE,
-  sigma_rho = 0.5
+  sigma_rho = 0.5,
+  micro = FALSE,
+  M = 1,
+  micro_index = 0,
+  hrf_length = 32
 )
 ```
 
@@ -97,6 +101,32 @@ get_stan_dat(
 
   Prior scale for the AR(1) coefficients, `rho ~ normal(0, sigma_rho)`
   truncated to (-1, 1) (default = 0.5). Used only when `ar1 = TRUE`.
+
+- micro:
+
+  Logical; if `TRUE`, the neural ODE is solved and convolved with the
+  HRF on a micro-time grid with step `TR / M`, and the mean is kept at
+  the scan times. If `FALSE` (default), the TR-grid convolution of Eq. 3
+  is used. Requires `ode_solver_type = 1` and `data$times[1]` equal to
+  the TR.
+
+- M:
+
+  Integer number of micro-time steps per TR (default = 1). Used only
+  when `micro = TRUE`. `M = ceiling(TR / 0.5)` gives a step of at most
+  0.5 s.
+
+- micro_index:
+
+  Integer pairing of HRF lags and latent states on the micro-time grid:
+  `0` (default) pairs \\h(k\\dt)\\ with \\z(t_j - k\\dt)\\, the pairing
+  of Eq. 3; `1` pairs \\h(k\\dt)\\ with \\z(t_j - (k-1)\\dt)\\. Used
+  only when `micro = TRUE`.
+
+- hrf_length:
+
+  HRF support in seconds for the micro-time convolution (default = 32).
+  Used only when `micro = TRUE`.
 
 ## Value
 
