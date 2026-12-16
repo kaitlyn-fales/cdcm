@@ -697,6 +697,8 @@ minESS_criterion <- function(data, alpha = 0.05, eps = 0.05){
 #'   typically produced by \code{\link{get_stan_dat}}.
 #' @param pathfinder_init Optional named list of initial values to seed the
 #'   Pathfinder run. If \code{NULL}, default values are constructed internally.
+#' @param seed Integer random seed passed to Pathfinder. Defaults to 1234.
+#'   Use a different seed for each chain when running several chains.
 #'
 #' @details
 #' If \code{pathfinder_init} is not supplied, default initial values are used:
@@ -724,7 +726,7 @@ minESS_criterion <- function(data, alpha = 0.05, eps = 0.05){
 #'   returned instead.
 #'
 #' @export
-get_initial_vals <- function(mod, data, pathfinder_init = NULL){
+get_initial_vals <- function(mod, data, pathfinder_init = NULL, seed = 1234){
 
   required <- c("m", "d_A", "d_B", "d_C")
   missing <- setdiff(required, names(data))
@@ -750,7 +752,7 @@ get_initial_vals <- function(mod, data, pathfinder_init = NULL){
   inits_list <- tryCatch(
     { # Try pathfinder for initial values
       pathfinder <- mod$pathfinder(data = data,
-                                         seed = 1234,
+                                         seed = seed,
                                          init = list(pathfinder_init),
                                          num_paths = 1)
       draws <- posterior::as_draws_df(pathfinder$draws())
@@ -761,12 +763,12 @@ get_initial_vals <- function(mod, data, pathfinder_init = NULL){
       # Initialize with 0 except for sigma if pathfinder fails for any reason
       message("Pathfinder failed: ", e$message)
 
-      result_backup <- list(list(sigma = rep(1,data$m),
-                                 nu_A = rep(0,data$d_A),
-                                 nu_B = rep(0,data$d_B),
-                                 nu_C = rep(0,data$d_C),
-                                 beta = rep(0,data$m)))
-      if (use_ar1) result_backup[[1]]$rho <- rep(0, data$m)
+      result_backup <- list(sigma = rep(1,data$m),
+                            nu_A = rep(0,data$d_A),
+                            nu_B = rep(0,data$d_B),
+                            nu_C = rep(0,data$d_C),
+                            beta = rep(0,data$m))
+      if (use_ar1) result_backup$rho <- rep(0, data$m)
       result_backup
     }
   )

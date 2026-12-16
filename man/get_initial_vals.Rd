@@ -4,7 +4,7 @@
 \alias{get_initial_vals}
 \title{Generate initial values for CDCM posterior sampling}
 \usage{
-get_initial_vals(mod, data, pathfinder_init = NULL)
+get_initial_vals(mod, data, pathfinder_init = NULL, seed = 1234)
 }
 \arguments{
 \item{mod}{A compiled CmdStanR model object, typically returned by
@@ -15,6 +15,9 @@ typically produced by \code{\link{get_stan_dat}}.}
 
 \item{pathfinder_init}{Optional named list of initial values to seed the
 Pathfinder run. If \code{NULL}, default values are constructed internally.}
+
+\item{seed}{Integer random seed passed to Pathfinder. Defaults to 1234.
+Use a different seed for each chain when running several chains.}
 }
 \value{
 A list of initial values suitable for use in Stan sampling. When

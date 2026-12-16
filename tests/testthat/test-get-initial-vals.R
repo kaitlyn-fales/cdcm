@@ -17,15 +17,16 @@ test_that("get_initial_vals returns backup values when pathfinder fails", {
     "Pathfinder failed"
   )
 
+  # Same flat named-list shape as a successful pathfinder run
   expect_type(result, "list")
-  expect_length(result, 1)
+  expect_named(result, c("sigma", "nu_A", "nu_B", "nu_C", "beta"))
 
-  expect_equal(result[[1]]$sigma, rep(1, 2))
-  expect_equal(result[[1]]$nu_A, rep(0, 3))
-  expect_equal(result[[1]]$nu_B, rep(0, 1))
-  expect_equal(result[[1]]$nu_C, rep(0, 1))
-  expect_null(result[[1]]$z0)
-  expect_equal(result[[1]]$beta, rep(0, 2))
+  expect_equal(result$sigma, rep(1, 2))
+  expect_equal(result$nu_A, rep(0, 3))
+  expect_equal(result$nu_B, rep(0, 1))
+  expect_equal(result$nu_C, rep(0, 1))
+  expect_null(result$z0)
+  expect_equal(result$beta, rep(0, 2))
 })
 
 test_that("get_initial_vals fallback ignores custom pathfinder_init and uses backup defaults", {
@@ -52,9 +53,9 @@ test_that("get_initial_vals fallback ignores custom pathfinder_init and uses bac
 
   result <- get_initial_vals(fake_mod, toy_data, pathfinder_init = custom_init)
 
-  expect_equal(result[[1]]$sigma, c(1, 1))
-  expect_equal(result[[1]]$nu_A, c(0, 0))
-  expect_null(result[[1]]$z0)
+  expect_equal(result$sigma, c(1, 1))
+  expect_equal(result$nu_A, c(0, 0))
+  expect_null(result$z0)
 })
 
 test_that("get_initial_vals errors when required data components are missing", {
@@ -86,9 +87,27 @@ test_that("get_initial_vals backup includes rho only when ar1 = 1", {
   toy_data <- list(m = 2, d_A = 3, d_B = 1, d_C = 1, ar1 = 1L)
 
   result <- suppressMessages(get_initial_vals(fake_mod, toy_data))
-  expect_equal(result[[1]]$rho, rep(0, 2))
+  expect_equal(result$rho, rep(0, 2))
 
   toy_data$ar1 <- 0L
   result <- suppressMessages(get_initial_vals(fake_mod, toy_data))
-  expect_null(result[[1]]$rho)
+  expect_null(result$rho)
+})
+
+test_that("get_initial_vals passes the seed to pathfinder (default 1234)", {
+  seen_seed <- NULL
+  fake_mod <- list(
+    pathfinder = function(..., seed) {
+      seen_seed <<- seed
+      stop("simulated pathfinder failure")
+    }
+  )
+
+  toy_data <- list(m = 2, d_A = 3, d_B = 1, d_C = 1)
+
+  suppressMessages(get_initial_vals(fake_mod, toy_data))
+  expect_equal(seen_seed, 1234)
+
+  suppressMessages(get_initial_vals(fake_mod, toy_data, seed = 2001))
+  expect_equal(seen_seed, 2001)
 })
