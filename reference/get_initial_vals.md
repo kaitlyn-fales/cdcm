@@ -6,7 +6,7 @@ using CmdStanR Pathfinder to obtain data-informed initializations.
 ## Usage
 
 ``` r
-get_initial_vals(mod, data, pathfinder_init = NULL)
+get_initial_vals(mod, data, pathfinder_init = NULL, seed = 1234)
 ```
 
 ## Arguments
@@ -26,6 +26,11 @@ get_initial_vals(mod, data, pathfinder_init = NULL)
 
   Optional named list of initial values to seed the Pathfinder run. If
   `NULL`, default values are constructed internally.
+
+- seed:
+
+  Integer random seed passed to Pathfinder. Defaults to 1234. Use a
+  different seed for each chain when running several chains.
 
 ## Value
 
